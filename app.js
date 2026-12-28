@@ -354,11 +354,15 @@ async function sbPush() {
   paintSync();
 }
 
+const MGR_Q = {};
 function saveManager(m) {
   if (!m || DEMO) return;
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
   if (!SYNC.on) return;
-  sbPutRow('mgr:' + m.id, m).then((ok) => { SYNC.ok = ok; paintSync(); });
+  const id = 'mgr:' + m.id;
+  // طابور لكل مدير: الحفظة الجديدة بتستنى اللي قبلها، عشان الترتيب ميتلخبطش
+  const prev = MGR_Q[id] || Promise.resolve();
+  MGR_Q[id] = prev.then(() => sbPutRow(id, m)).then((ok) => { SYNC.ok = ok; paintSync(); });
 }
 
 function paintSync() {
