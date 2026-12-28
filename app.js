@@ -950,8 +950,10 @@ function viewFantasy() {
     return '<header class="page-h"><h1>فانتازي التلات</h1><p>اعمل فريقك وشارك — أي حد ينفع يلعب</p></header>' +
       '<div class="card">' +
       '<div class="card-h">مش معاك كود؟ اعمل فريقك</div>' +
-      '<div class="note">اكتب اسمك، وهيتعملك كود خاص بيك. احتفظ بيه — بترجع بيه من أي فون وتلاقي فريقك زي ما هو.</div>' +
+      '<div class="note">اكتب اسمك، واختار كود لنفسك (حروف وأرقام إنجليزي). احتفظ بالكود — بترجع بيه من أي فون وتلاقي فريقك زي ما هو.</div>' +
       '<input class="owner" id="newname" type="text" placeholder="اسمك (اللي هيظهر في الترتيب)" autocomplete="name">' +
+      '<input class="owner mono" id="newcode" type="text" placeholder="كودك — مثلاً AHMED7" autocapitalize="characters" autocomplete="off" maxlength="12">' +
+      '<div class="note" style="margin-top:6px">٤ حروف/أرقام على الأقل. الكود ده هو مفتاح فريقك، فمتنساهوش ومتقولوش لحد.</div>' +
       '<button class="btn primary big" style="margin-top:10px" data-act="selfJoin">ابدأ فريقك</button>' +
       '</div>' +
       '<div class="card">' +
@@ -1586,8 +1588,14 @@ function bindClicks() {
       if (raw.length < 3) { toast('اكتب اسمك — ٣ حروف على الأقل'); return; }
       const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
       const taken = managers().find((m) => norm(m.name) === norm(raw));
-      if (taken) { toast('الاسم ده موجود — لو هو انت، اكتب كودك تحت'); return; }
-      const m = { id: uid('mgr'), name: raw, code: makeCode(), squad: [], created: isoToday(), self: true };
+      if (taken) { toast('الاسم ده موجود — لو هو انت، اكتب كودك تحت وادخل'); return; }
+
+      const codeRaw = ($('#newcode').value || '').trim().toUpperCase().replace(/\s+/g, '');
+      if (codeRaw.length < 4) { toast('اكتب كود ٤ حروف أو أرقام على الأقل'); return; }
+      if (!/^[A-Z0-9-]{4,12}$/.test(codeRaw)) { toast('الكود بحروف وأرقام إنجليزي بس (وممكن شرطة)'); return; }
+      if (managers().some((m) => String(m.code || '').toUpperCase() === codeRaw)) { toast('الكود ده مستخدم — اختار غيره'); return; }
+
+      const m = { id: uid('mgr'), name: raw, code: codeRaw, squad: [], created: isoToday(), self: true };
       managers().push(m);
       saveManager(m);
       setSession(m.id);
