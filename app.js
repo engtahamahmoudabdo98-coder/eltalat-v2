@@ -334,10 +334,10 @@ async function sbPutRow(id, data) {
   } catch (e) { return false; }
 }
 
+// المسح شغال بـ tombstone (صف فاضي عليه deleted) لأن الحذف المباشر
+// مرفوض من صلاحيات المفتاح العام.
 async function sbDelRow(id) {
-  try {
-    await fetch(SB_URL + '/rest/v1/eltalat_state?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: sbHeaders() });
-  } catch (e) {}
+  return sbPutRow(id, { id: id, deleted: true });
 }
 
 // الصف main فيه إعدادات الدوري والنتايج واللاعبين — من غيره managers.
@@ -394,7 +394,7 @@ async function bootSync() {
   const mgrs = [];
   rows.forEach((r) => {
     if (r.id === 'main') main = r.data;
-    else if (String(r.id).indexOf('mgr:') === 0 && r.data && r.data.id) mgrs.push(r.data);
+    else if (String(r.id).indexOf('mgr:') === 0 && r.data && r.data.id && !r.data.deleted) mgrs.push(r.data);
   });
 
   if (main && main.players && main.players.length) {
