@@ -845,14 +845,14 @@ function playerNightPoints(p, md) {
   return t;
 }
 
-function starterIdsOf(m) {
-  const n = Number(S.settings.starters) || 5;
-  return (m && Array.isArray(m.squad) ? m.squad : []).slice(0, n);
+// الاحتياطي بياخد نقط زيه زي الأساسي على طول (قرار طه)
+function scoringIdsOf(m) {
+  return (m && Array.isArray(m.squad)) ? m.squad.slice() : [];
 }
 
 function squadForNight(m, md) {
   if (m && m.snap && Array.isArray(m.snap[md.id])) return m.snap[md.id];
-  return starterIdsOf(m);
+  return scoringIdsOf(m);
 }
 
 function managerNightPoints(m, md) {
@@ -872,7 +872,7 @@ function snapshotSquads() {
     if (!m.snap) m.snap = {};
     let changed = false;
     played.forEach((md) => {
-      if (!Array.isArray(m.snap[md.id])) { m.snap[md.id] = starterIdsOf(m); changed = true; }
+      if (!Array.isArray(m.snap[md.id])) { m.snap[md.id] = scoringIdsOf(m); changed = true; }
     });
     if (changed) saveManager(m);
   });
@@ -904,7 +904,7 @@ function fantasyBoardHtml() {
     '<div class="tpts"><b>' + r.total + '</b><span>نقطة</span></div>' +
     '</div>').join('');
   return '<div class="card">' + head +
-    '<div class="note" style="margin-bottom:8px">النقط بتتجمع جولة ورا جولة من الأساسي بتاع كل فريق، والاحتياطي مش بيحسب لحد ما يبقى أساسي.</div>' +
+    '<div class="note" style="margin-bottom:8px">النقط بتتجمع جولة ورا جولة من كل لاعيبة التشكيلة — الأساسي والاحتياطي بياخدوا نقط زي بعض.</div>' +
     body + '</div>';
 }
 
