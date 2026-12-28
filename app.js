@@ -1018,7 +1018,7 @@ function squadScreen(who, editable, adminMode) {
     '<div class="budget"><span>صرفت</span><b>' + cost + ' من ' + budget + ' مليون</b></div>' +
     '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
     '<div class="note" style="margin-top:8px">فاضل <b>' + left + '</b> مليون · مختار ' + ids.length + ' من ' + size + '</div>' +
-    (adminMode ? '' : '<div class="who">بتلعب باسم <b>' + esc(who.name) + '</b> <span class="mono" style="opacity:.8">' + esc(who.code) + '</span> <button class="linkout" data-act="logout">تغيير</button></div>') +
+    (adminMode ? '' : '<div class="who">بتلعب باسم <b>' + esc(who.name) + '</b> <span class="mono" style="opacity:.8">' + esc(who.code) + '</span> <button class="linkout" data-act="logout">تغيير</button> <button class="linkout" data-act="rotateCode">كود جديد</button></div>') +
     (rankRow ? '<div class="note" style="margin-top:6px">' + rankRow + '</div>' : '') +
     '<div class="slot-h">الأساسي (' + startersN + ')</div>' +
     '<div class="slots">' + startersHtml + '</div>' +
@@ -1565,6 +1565,16 @@ function bindClicks() {
       return;
     }
     if (act === 'logout') { setSession(''); render(); return; }
+    if (act === 'rotateCode') {
+      const m = me();
+      if (!m) return;
+      if (!confirm('كودك القديم هيبقى مش شغال. هيتعملك كود جديد تحتفظ بيه. تمام؟')) return;
+      m.code = makeCode();
+      saveManager(m);
+      render();
+      toast('كودك الجديد: ' + m.code + ' — احتفظ بيه');
+      return;
+    }
     if (act === 'squadCopy') {
       const ids = squadIds();
       if (!ids.length) { toast('مفيش لاعبين مختارين'); return; }
