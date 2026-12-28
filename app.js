@@ -337,7 +337,11 @@ async function sbPutRow(id, data) {
 // المسح شغال بـ tombstone (صف فاضي عليه deleted) لأن الحذف المباشر
 // مرفوض من صلاحيات المفتاح العام.
 async function sbDelRow(id) {
-  return sbPutRow(id, { id: id, deleted: true });
+  // نلغي أي حفظة مستنية للصف ده، وإلا هتكتب فوق الـ tombstone بعد شوية
+  clearTimeout(MGR_T[id]);
+  const prev = MGR_Q[id] || Promise.resolve();
+  MGR_Q[id] = prev.then(() => sbPutRow(id, { id: id, deleted: true }));
+  return MGR_Q[id];
 }
 
 // الصف main فيه إعدادات الدوري والنتايج واللاعبين — من غيره managers.
