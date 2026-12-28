@@ -1038,12 +1038,13 @@ function squadScreen(who, editable, adminMode) {
     '<div class="budget"><span>صرفت</span><b>' + cost + ' من ' + budget + ' مليون</b></div>' +
     '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
     '<div class="note" style="margin-top:8px">فاضل <b>' + left + '</b> مليون · مختار ' + ids.length + ' من ' + size + '</div>' +
-    '<div class="note" style="margin-top:4px;color:var(--accent)">✓ التشكيلة بتتحفظ لوحدها مع كل تغيير — مفيش زرار حفظ</div>' +
+    '<div class="note" style="margin-top:4px;color:var(--accent)">✓ التشكيلة بتتحفظ لوحدها مع كل تغيير، وزرار الحفظ تحت لو حبيت تتأكد</div>' +
     (adminMode ? '' : '<div class="who">بتلعب باسم <b>' + esc(who.name) + '</b> <span class="mono" style="opacity:.8">' + esc(who.code) + '</span> <button class="linkout" data-act="logout">تغيير</button> <button class="linkout" data-act="rotateCode">كود جديد</button></div>') +
     (rankRow ? '<div class="note" style="margin-top:6px">' + rankRow + '</div>' : '') +
     '<div class="slot-h">الأساسي (' + startersN + ')</div>' +
     '<div class="slots">' + startersHtml + '</div>' +
     (benchN ? '<div class="slot-h">الاحتياطي (' + benchN + ')</div><div class="slots">' + benchHtml + '</div>' : '') +
+    (editable ? '<button class="btn primary big" style="margin-top:10px" data-act="saveSquad">احفظ تشكيلتي</button>' : '') +
     '<div class="row2">' +
     '<button class="btn" data-act="squadCopy">انسخ التشكيلة</button>' +
     (editable ? '<button class="btn ghost" data-act="squadClear"' + (locked ? ' disabled' : '') + '>امسح التشكيلة</button>' : '') +
@@ -1663,6 +1664,22 @@ function bindClicks() {
       saveManager(m);
       render();
       toast('كودك الجديد: ' + m.code + ' — احتفظ بيه');
+      return;
+    }
+    if (act === 'saveSquad') {
+      const t = editTarget();
+      if (!t) { toast('ادخل بكودك الأول'); return; }
+      const size = Number(S.settings.squadSize) || 7;
+      const n = (t.squad || []).length;
+      saveManager(t);
+      if (SYNC.on) {
+        const id = 'mgr:' + t.id;
+        clearTimeout(MGR_T[id]);
+        MGR_Q[id] = (MGR_Q[id] || Promise.resolve()).then(() => sbPutRow(id, t));
+      }
+      if (n < size) toast('اتحفظت — بس ناقصك ' + (size - n) + ' لاعب');
+      else toast('تشكيلتك اتحفظت');
+      render();
       return;
     }
     if (act === 'squadCopy') {
