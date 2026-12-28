@@ -550,6 +550,38 @@ function render() {
 
 /* ---------- 1. الترتيب ---------- */
 
+/* كارت النهاردة: ماتشات الليلة ونتايجها */
+function todayCard() {
+  const today = isoToday();
+  const nights = (S.matchdays || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const md = nights.find((x) => String(x.date) === today);
+  if (!md) {
+    const next = nights.filter((x) => String(x.date) > today)[0];
+    if (!next) return '';
+    return '<div class="card"><div class="card-h"><span>الليلة الجاية</span><span class="hint">' + esc(fmtDate(next.date)) + '</span></div>' +
+      '<div class="note">مفيش ماتشات النهاردة. الليلة الجاية: ' + esc(next.label) + ' — ' + esc(fmtDate(next.date)) + ' الساعة ' + esc(String(S.league.startTime || '19:00')) + '.</div></div>';
+  }
+  hydrateAll(S, md);
+  const list = (md.matches || []).slice().sort((a, b) => a.slot - b.slot);
+  const doneN = list.filter((m) => m.done && m.home && m.away).length;
+  const rows = list.map((m) => {
+    const ready = !!(m.home && m.away);
+    const h = ready ? teamById(m.home) : null;
+    const a = ready ? teamById(m.away) : null;
+    const lab = SLOT_LABEL[m.slot] || [];
+    const hg = ready ? teamGoals(m, m.home) : 0;
+    const ag = ready ? teamGoals(m, m.away) : 0;
+    const score = m.done && ready ? (hg + ' - ' + ag) : (ready ? 'لسه' : 'مستني');
+    return '<div class="res"><span class="fx-time mono" style="font-size:11px;opacity:.7;min-width:44px">' + fixtureTime(S.league, m.slot) + '</span>' +
+      '<span class="side h' + (m.done && ready && hg > ag ? ' w' : '') + '">' + esc(h ? h.short : (lab[0] || '—')) + '</span>' +
+      '<b>' + score + '</b>' +
+      '<span class="side a' + (m.done && ready && ag > hg ? ' w' : '') + '">' + esc(a ? a.short : (lab[1] || '—')) + '</span></div>';
+  }).join('');
+  return '<div class="card"><div class="card-h"><span>النهاردة · ' + esc(md.label) + '</span>' +
+    '<span class="hint">' + doneN + ' من ' + list.length + ' ماتش</span></div>' + rows +
+    '<div class="note" style="margin-top:8px">النتايج بتنزل هنا أول ما المدير يسجلها، وترتيبك في الفانتازي بيتحدث معاها.</div></div>';
+}
+
 function viewStandings() {
   const table = teamTable();
   const stats = playerStats(S.matchdays);
@@ -612,6 +644,7 @@ function viewStandings() {
     '<p class="hero-sub">ملعب VIP سقارة · التلات ٧ م · ٢٨ لاعب</p>' +
     '</header>' +
     onb +
+    todayCard() +
     '<div class="seg">' +
     '<button data-act="tab" data-tab="teams" class="' + (UI.tab === 'teams' ? 'on' : '') + '">ترتيب الفرق</button>' +
     '<button data-act="tab" data-tab="players" class="' + (UI.tab === 'players' ? 'on' : '') + '">اللاعبين</button>' +
