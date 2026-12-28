@@ -1,4 +1,4 @@
-const CACHE = 'eltalat-2026-12-28-2';
+const CACHE = 'eltalat-2026-12-28-3';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',
