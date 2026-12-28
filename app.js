@@ -277,6 +277,9 @@ function demoState() {
   play(6, 3, 2);
   play(7, 2, 0);
   play(8, 1, 3);
+  st.admin = { pin: '1234', unlocked: true, managers: [] };
+  st.managers = st.players.map((p) => ({ id: 'mgr-' + p.id, playerId: p.id, name: p.name, code: makeCode(), squad: [], created: isoToday() }));
+  st.managers[0].squad = ['p1', 'p2', 'p3', 'p8', 'p9', 'p15', 'p20'];
   return st;
 }
 
@@ -862,6 +865,18 @@ function copyText(text) {
   return ok;
 }
 
+function genCodesForRoster(force) {
+  const have = {};
+  managers().forEach((m) => { if (m.playerId) have[m.playerId] = 1; });
+  let added = 0;
+  S.players.forEach((p) => {
+    if (have[p.id]) return;
+    managers().push({ id: uid('mgr'), playerId: p.id, name: p.name, code: makeCode(), squad: [], created: isoToday() });
+    added++;
+  });
+  return added;
+}
+
 function viewAdmin() {
   const a = S.admin || (S.admin = { pin: '', unlocked: false, managers: [] });
 
@@ -878,12 +893,19 @@ function viewAdmin() {
       '<div class="note" style="padding:0 4px">لو نسيت الرقم، مفيش استرجاع — البيانات على الجهاز ومحدش يقدر يفتحها غيرك.</div>';
   }
 
-  const mgrs = managers().map((m) =>
-    '<div class="prow">' +
-    '<span class="dot" style="background:var(--accent);height:20px"></span>' +
-    '<div class="pname">' + esc(m.name) + '<div class="psub mono">' + esc(m.code) + '</div></div>' +
-    '<button class="btn sm" style="width:auto;padding:8px 10px" data-act="copyCode" data-code="' + esc(m.code) + '">انسخ</button>' +
-    '<span class="ppts" style="font-size:12px">' + (m.squad || []).length + '/' + (Number(S.settings.squadSize) || 7) + '</span>' +
+  const order = {};
+  S.players.forEach((p, i) => { order[p.id] = i; });
+  const list = managers().slice().sort((a, b) => {
+    const ai = a.playerId && order[a.playerId] !== undefined ? order[a.playerId] : 900;
+    const bi = b.playerId && order[b.playerId] !== undefined ? order[b.playerId] : 900;
+    return ai - bi;
+  });
+  const mgrs = list.map((m) =>
+    '<div class="prow code-row">' +
+    '<div class="pname">' + esc(m.name) + '<div class="psub mono code">' + esc(m.code) + '</div></div>' +
+    '<span class="ppts" style="font-size:11px;color:var(--dim)">' + (m.squad || []).length + '/' + (Number(S.settings.squadSize) || 7) + '</span>' +
+    '<button class="icon-btn" style="width:32px;height:32px" data-act="copyCode" data-code="' + esc(m.code) + '" aria-label="انسخ">⧉</button>' +
+    '<button class="icon-btn" style="width:32px;height:32px" data-act="regenCode" data-id="' + m.id + '" aria-label="كود جديد">↻</button>' +
     '<button class="icon-btn" style="width:32px;height:32px" data-act="delManager" data-id="' + m.id + '" aria-label="امسح">×</button>' +
     '</div>').join('');
 
@@ -896,10 +918,13 @@ function viewAdmin() {
     '<button class="btn" data-act="goPlayers">الأسعار</button></div>' +
     '<div class="note" style="margin-top:8px">سجّل نتيجة كل ماتش من صفحة الدوري، وغيّر أسعار اللاعيبة من صفحة اللاعبين.</div></div>' +
 
-    '<div class="card"><div class="card-h">أكواد اللاعبين<span class="hint">' + (a.managers || []).length + ' كود</span></div>' +
-    '<div class="note">كل واحد بيدخل بكوده ويبني تشكيلته. الكود بيشتغل مرة واحدة على فون واحد.</div>' +
-    '<input class="owner" id="mname" type="text" placeholder="اسم اللاعب">' +
-    '<button class="btn primary" style="margin-top:10px" data-act="addManager">ولّد كود</button>' +
+    '<div class="card"><div class="card-h">أكواد اللاعبين<span class="hint">' + managers().length + ' كود</span></div>' +
+    '<div class="note">كل واحد بيدخل بكوده ويبني تشكيلته. الأكواد بتفضل محفوظة وتقدر تنسخها في أي وقت.</div>' +
+    '<button class="btn primary" style="margin-top:10px" data-act="genAllCodes">ولّد كود لكل اللاعبين (' + S.players.length + ')</button>' +
+    (managers().length ? '<div class="row2"><button class="btn" data-act="copyAllCodes">انسخ الكل</button>' +
+      '<button class="btn ghost" data-act="genMissing">زوّد الناقص بس</button></div>' : '') +
+    '<div class="addrow"><input class="owner" id="mname" type="text" placeholder="اسم واحد من برّه الجروب">' +
+    '<button class="btn" data-act="addManager">+</button></div>' +
     (mgrs ? '<div style="margin-top:12px">' + mgrs + '</div>' : '') +
     '</div>' +
 
@@ -907,7 +932,7 @@ function viewAdmin() {
     '<div class="note">قيم النقط وعدد لاعيبة التشكيلة والميزانية ومواعيد الليالي كلها في شاشة الإعدادات.</div>' +
     '<button class="btn" style="margin-top:10px" data-act="goSettings">افتح الإعدادات</button></div>' +
 
-    '<div class="note" style="padding:0 4px 14px">الأكواد دي محفوظة على الفون ده بس لحد ما قاعدة البيانات تتوصل، وبعدها هتبقى مشتركة مع كل اللاعبين.</div>';
+    '<div class="note" style="padding:0 4px 14px">الأكواد محفوظة في قاعدة البيانات، فبتفضل موجودة على أي فون تفتح منه لوحة الإدارة.</div>';
 }
 
 /* ---------- 5. الإعدادات ---------- */
@@ -1325,6 +1350,29 @@ function bindClicks() {
       save(); render(); return;
     }
     if (act === 'copyCode') { toast(copyText(btn.dataset.code) ? 'الكود اتنسخ' : 'مش قادر أنسخ'); return; }
+    if (act === 'genAllCodes') {
+      const added = genCodesForRoster(true);
+      save(); render(); toast(added ? 'اتولّد ' + added + ' كود' : 'كل اللاعبين عندهم أكواد');
+      return;
+    }
+    if (act === 'genMissing') {
+      const added = genCodesForRoster(false);
+      save(); render(); toast(added ? 'اتولّد ' + added + ' كود' : 'مفيش ناقص');
+      return;
+    }
+    if (act === 'regenCode') {
+      const m = managers().find((x) => x.id === btn.dataset.id);
+      if (!m) return;
+      m.code = makeCode();
+      save(); render(); toast('كود جديد لـ' + m.name);
+      return;
+    }
+    if (act === 'copyAllCodes') {
+      const txt = managers().map((m) => m.name + ' — ' + m.code).join('\n');
+      if (!txt) { toast('مفيش أكواد'); return; }
+      toast(copyText(txt) ? 'كل الأكواد اتنسخت' : 'مش قادر أنسخ');
+      return;
+    }
     if (act === 'goRecord') { go('record'); return; }
     if (act === 'goPlayers') { go('players'); return; }
     if (act === 'goSettings') { go('settings'); return; }
