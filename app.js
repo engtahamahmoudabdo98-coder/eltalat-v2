@@ -1038,6 +1038,7 @@ function squadScreen(who, editable, adminMode) {
     '<div class="budget"><span>صرفت</span><b>' + cost + ' من ' + budget + ' مليون</b></div>' +
     '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
     '<div class="note" style="margin-top:8px">فاضل <b>' + left + '</b> مليون · مختار ' + ids.length + ' من ' + size + '</div>' +
+    '<div class="note" style="margin-top:4px;color:var(--accent)">✓ التشكيلة بتتحفظ لوحدها مع كل تغيير — مفيش زرار حفظ</div>' +
     (adminMode ? '' : '<div class="who">بتلعب باسم <b>' + esc(who.name) + '</b> <span class="mono" style="opacity:.8">' + esc(who.code) + '</span> <button class="linkout" data-act="logout">تغيير</button> <button class="linkout" data-act="rotateCode">كود جديد</button></div>') +
     (rankRow ? '<div class="note" style="margin-top:6px">' + rankRow + '</div>' : '') +
     '<div class="slot-h">الأساسي (' + startersN + ')</div>' +
@@ -1083,6 +1084,33 @@ function squadHistoryHtml(m) {
     rows + '</div>';
 }
 
+
+function currentRoundMd() {
+  const nights = (S.matchdays || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  if (!nights.length) return null;
+  const open = nights.filter((md) => !nightSettled(md))[0];
+  return open || nights[nights.length - 1];
+}
+
+function roundSubsHtml() {
+  const md = currentRoundMd();
+  if (!md) return '';
+  const size = Number(S.settings.squadSize) || 7;
+  const teams = managers().filter(hasJoined);
+  const nOf = (m) => (Array.isArray(m.squad) ? m.squad.length : 0);
+  const ready = teams.filter((m) => nOf(m) >= size);
+  const partial = teams.filter((m) => nOf(m) > 0 && nOf(m) < size);
+  const none = teams.filter((m) => nOf(m) === 0);
+  const names = (arr) => (arr.length ? arr.map((m) => esc(m.name)).join(' · ') : '—');
+  return '<div class="card"><div class="card-h"><span>تشكيلات ' + esc(md.label) + '</span>' +
+    '<span class="hint">' + esc(fmtDate(md.date)) + '</span></div>' +
+    '<div class="note"><b>' + ready.length + '</b> جاهزين · <b>' + partial.length + '</b> ناقصين · <b>' + none.length + '</b> لسه معملوش</div>' +
+    '<div class="sub-list"><b>جاهز (' + ready.length + '):</b> ' + names(ready) + '</div>' +
+    (partial.length ? '<div class="sub-list"><b>ناقص (' + partial.length + '):</b> ' + names(partial) + '</div>' : '') +
+    (none.length ? '<div class="sub-list"><b>لسه (' + none.length + '):</b> ' + names(none) + '</div>' : '') +
+    '</div>';
+}
+
 function viewSquadsAdmin(mgrId) {
   if (mgrId) {
     const m = managers().find((x) => x.id === mgrId);
@@ -1104,6 +1132,7 @@ function viewSquadsAdmin(mgrId) {
     '</button>').join('');
   return '<div class="mhead"><button class="icon-btn" data-act="back" aria-label="رجوع">→</button>' +
     '<div style="flex:1"><div class="t">تشكيلات الفرق</div><div class="s">' + managers().length + ' فريق</div></div></div>' +
+    roundSubsHtml() +
     '<div class="card"><div class="note">اضغط على أي اسم تعدّل تشكيلته. «دخل» يعني صاحب الفريق فتح التطبيق بكوده، و«لسه مجاش» يعني الكود متاح ولسه محدش استخدمه.</div>' + rows + '</div>';
 }
 
@@ -1212,7 +1241,14 @@ function viewAdmin() {
     '<div class="note" style="margin-top:8px">سجّل نتيجة كل ماتش من صفحة الدوري، وغيّر أسعار اللاعيبة من صفحة اللاعبين.</div></div>' +
 
     '<div class="card"><div class="card-h">تشكيلات الفرق</div>' +
-    '<div class="note">تعديل تشكيلة أي حد — اللاعيبة بيشوفوا بس.</div>' +
+    '<div class="note">' + (function () {
+      const md = currentRoundMd();
+      if (!md) return 'تعديل تشكيلة أي حد.';
+      const size = Number(S.settings.squadSize) || 7;
+      const teams = managers().filter(hasJoined);
+      const ready = teams.filter((m) => (m.squad || []).length >= size).length;
+      return 'تشكيلات ' + esc(md.label) + ': <b>' + ready + '</b> جاهزين من <b>' + teams.length + '</b> داخلين.';
+    })() + '</div>' +
     '<button class="btn primary" style="margin-top:10px" data-act="goSquads">تشكيلات الفرق (' + managers().length + ')</button></div>' +
 
     '<div class="card"><div class="card-h">أكواد اللاعبين<span class="hint">' + managers().length + ' كود</span></div>' +
