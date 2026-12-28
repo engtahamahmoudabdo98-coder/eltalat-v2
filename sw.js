@@ -1,4 +1,4 @@
-const CACHE = 'eltalatv2-2026-12-28-5';
+const CACHE = 'eltalatv2-2026-12-28-6';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',
@@ -27,6 +27,7 @@ function put(req, res) {
   caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
 }
 
+/* كل حاجة من الشبكة الأول عشان أي تحديث يوصل فورًا، والكاش للطوارئ بس (من غير نت) */
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -34,21 +35,9 @@ self.addEventListener('fetch', (e) => {
   try { url = new URL(req.url); } catch (err) { return; }
   if (url.origin !== location.origin) return;
 
-  // الصفحة نفسها: من الشبكة الأول، ولو مفيش نت من الكاش
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req, { cache: 'no-store' })
-        .then((res) => { put(req, res.clone()); return res; })
-        .catch(() => caches.match('./index.html').then((hit) => hit || caches.match('./')))
-    );
-    return;
-  }
-
-  // الملفات: الكاش فورًا، والتحديث في الخلفية
   e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => {
-      const net = fetch(req).then((res) => { put(req, res.clone()); return res; }).catch(() => hit);
-      return hit || net;
-    })
+    fetch(req, req.mode === 'navigate' ? { cache: 'no-store' } : undefined)
+      .then((res) => { put(req, res.clone()); return res; })
+      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html')))
   );
 });
