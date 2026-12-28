@@ -660,6 +660,7 @@ function viewStandings() {
     onb +
     todayCard() +
     roundCountHtml() +
+    fantasyBoardHtml() +
     '<div class="seg">' +
     '<button data-act="tab" data-tab="teams" class="' + (UI.tab === 'teams' ? 'on' : '') + '">ترتيب الفرق</button>' +
     '<button data-act="tab" data-tab="players" class="' + (UI.tab === 'players' ? 'on' : '') + '">اللاعبين</button>' +
@@ -921,24 +922,33 @@ function fantasyTable(includeAll) {
   }).sort((a, b) => b.total - a.total || String(a.m.name).localeCompare(String(b.m.name)));
 }
 
+function shortRoundLabel(md) {
+  const l = String(md.label || '');
+  if (l.indexOf('نهائي') >= 0) return 'نهائي';
+  const n = l.replace('تلات ', '').trim();
+  return n ? 'ت' + n : l;
+}
+
 function fantasyBoardHtml() {
   const nights = (S.matchdays || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const rows = fantasyTable();
   const playedN = nights.filter(nightHasResults).length;
-  const head = '<div class="card-h"><span>ترتيب الفانتازي</span><span class="hint">' +
+  const head = '<div class="card-h"><span>الترتيب العام</span><span class="hint">' +
     (playedN ? playedN + ' جولة اتلعبت' : 'بيبدأ مع أول جولة') + '</span></div>';
   if (!rows.length) return '<div class="card">' + head + '<div class="note">لسه محدش دخل بفريقه. اعمل فريقك وابقى أول واحد في الترتيب.</div></div>';
   const myId = (me() || {}).id;
+  const th = nights.map((md) => '<th>' + esc(shortRoundLabel(md)) + '</th>').join('');
   const body = rows.map((r, i) =>
-    '<div class="trow' + (r.m.id === myId ? ' mine' : '') + '">' +
-    '<span class="rank' + (i === 0 ? ' top' : '') + '">' + (i + 1) + '</span>' +
-    '<div class="tmain"><div class="tname">' + esc(r.m.name) + (r.m.id === myId ? ' — انت' : '') + '</div>' +
-    '<div class="tmeta">' + nights.map((md) => esc(md.label) + ' <span class="mono">' + r.per[md.id] + '</span>').join(' · ') + '</div></div>' +
-    '<div class="tpts"><b>' + r.total + '</b><span>نقطة</span></div>' +
-    '</div>').join('');
+    '<tr' + (r.m.id === myId ? ' class="mine"' : '') + '>' +
+    '<td class="rankc">' + (i + 1) + '</td>' +
+    '<td class="namec">' + esc(r.m.name) + (r.m.id === myId ? ' <span class="you">انت</span>' : '') + '</td>' +
+    nights.map((md) => '<td class="num">' + (r.per[md.id] || 0) + '</td>').join('') +
+    '<td class="total">' + r.total + '</td>' +
+    '</tr>').join('');
   return '<div class="card">' + head +
-    '<div class="note" style="margin-bottom:8px">النقط بتتجمع جولة ورا جولة من كل لاعيبة التشكيلة — الأساسي والاحتياطي بياخدوا نقط زي بعض.</div>' +
-    body + '</div>';
+    '<div class="note" style="margin-bottom:8px">الترتيب بالمجاميع: كل جولة بتضيف نقط فريقك، واللي مجموعه أكبر في الآخر هو الفايز.</div>' +
+    '<div class="tbl-wrap"><table class="ftbl"><thead><tr><th>#</th><th class="namec">الفريق</th>' + th + '<th>المجموع</th></tr></thead>' +
+    '<tbody>' + body + '</tbody></table></div></div>';
 }
 
 function editTarget() {
