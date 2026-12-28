@@ -354,15 +354,19 @@ async function sbPush() {
   paintSync();
 }
 
-const MGR_Q = {};
+const MGR_Q = {}, MGR_T = {};
 function saveManager(m) {
   if (!m || DEMO) return;
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
   if (!SYNC.on) return;
   const id = 'mgr:' + m.id;
-  // طابور لكل مدير: الحفظة الجديدة بتستنى اللي قبلها، عشان الترتيب ميتلخبطش
-  const prev = MGR_Q[id] || Promise.resolve();
-  MGR_Q[id] = prev.then(() => sbPutRow(id, m)).then((ok) => { SYNC.ok = ok; paintSync(); });
+  // تجميع الضغطات المتتابعة في حفظة واحدة، وطابور لكل مدير عشان
+  // الحفظات توصل للسيرفر بترتيبها (من غير ده آخر حفظة قديمة بتكسب).
+  clearTimeout(MGR_T[id]);
+  MGR_T[id] = setTimeout(() => {
+    const prev = MGR_Q[id] || Promise.resolve();
+    MGR_Q[id] = prev.then(() => sbPutRow(id, m)).then((ok) => { SYNC.ok = ok; paintSync(); });
+  }, 400);
 }
 
 function paintSync() {
