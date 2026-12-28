@@ -241,7 +241,7 @@ function seedState() {
     matchdays: [],
     archive: [],
     fantasy: { owner: '', squad: [] },
-    admin: { pin: '', unlocked: false, managers: [] }
+    admin: { pin: '' }
   };
   st.matchdays = buildSeasonNights(st.league);
   return st;
@@ -277,7 +277,7 @@ function demoState() {
   play(6, 3, 2);
   play(7, 2, 0);
   play(8, 1, 3);
-  st.admin = { pin: '1234', unlocked: true, managers: [] };
+  st.admin = { pin: '1234' };
   st.managers = st.players.map((p) => ({ id: 'mgr-' + p.id, playerId: p.id, name: p.name, code: makeCode(), squad: [], created: isoToday() }));
   st.managers[0].squad = ['p1', 'p2', 'p3', 'p8', 'p9', 'p15', 'p20'];
   return st;
@@ -303,6 +303,7 @@ function loadState() {
 }
 
 let S = DEMO ? demoState() : loadState();
+if (DEMO) { try { localStorage.setItem('eltalat.admin', '1'); } catch (e) {} }
 
 const UI = { tab: 'teams', scope: 'month', mdTeam: null, sheetPos: '' };
 
@@ -364,7 +365,7 @@ async function bootSync() {
     S.settings = Object.assign({}, DEFAULT_SETTINGS, S.settings || {});
     S.league = Object.assign({}, DEFAULT_LEAGUE, S.league || {});
     if (!S.fantasy || !Array.isArray(S.fantasy.squad)) S.fantasy = { owner: '', squad: [] };
-    if (!S.admin) S.admin = { pin: '', unlocked: false, managers: [] };
+    if (!S.admin) S.admin = { pin: '' };
     if (!S.matchdays || !S.matchdays.length) S.matchdays = buildSeasonNights(S.league);
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
     SYNC.on = true; SYNC.ok = true;
@@ -724,6 +725,9 @@ function viewMatch(mdId, mId) {
 
 /* ---------- 3.b الفانتازي ---------- */
 
+function adminUnlocked() { try { return localStorage.getItem('eltalat.admin') === '1'; } catch (e) { return false; } }
+function setAdminUnlocked(v) { try { localStorage.setItem('eltalat.admin', v ? '1' : '0'); } catch (e) {} }
+
 function managers() { if (!S.managers) S.managers = []; return S.managers; }
 function sessionId() { try { return localStorage.getItem('eltalat.session') || ''; } catch (e) { return ''; } }
 function setSession(id) { try { localStorage.setItem('eltalat.session', id || ''); } catch (e) {} }
@@ -880,7 +884,7 @@ function genCodesForRoster(force) {
 function viewAdmin() {
   const a = S.admin || (S.admin = { pin: '', unlocked: false, managers: [] });
 
-  if (!a.unlocked) {
+  if (!adminUnlocked()) {
     return '<div class="mhead"><button class="icon-btn" data-act="back" aria-label="رجوع">→</button>' +
       '<div style="flex:1"><div class="t">وضع المدير</div><div class="s">محمي برقم سري</div></div></div>' +
       '<div class="card">' +
@@ -1327,16 +1331,16 @@ function bindClicks() {
     if (act === 'setPin') {
       const v = ($('#pin').value || '').trim();
       if (!/^[0-9]{4}$/.test(v)) { toast('لازم ٤ أرقام'); return; }
-      S.admin.pin = v; S.admin.unlocked = true; save(); render(); toast('الرقم اتحدد — وضع المدير مفتوح');
+      S.admin.pin = v; setAdminUnlocked(true); save(); render(); toast('الرقم اتحدد — وضع المدير مفتوح');
       return;
     }
     if (act === 'unlockPin') {
       const v = ($('#pin').value || '').trim();
       if (v !== S.admin.pin) { toast('الرقم غلط'); return; }
-      S.admin.unlocked = true; save(); render(); toast('وضع المدير مفتوح');
+      setAdminUnlocked(true); save(); render(); toast('وضع المدير مفتوح');
       return;
     }
-    if (act === 'adminLock') { S.admin.unlocked = false; save(); render(); toast('اتقفل'); return; }
+    if (act === 'adminLock') { setAdminUnlocked(false); render(); toast('اتقفل'); return; }
     if (act === 'addManager') {
       const n = ($('#mname').value || '').trim();
       if (!n) { toast('اكتب اسم اللاعب'); return; }
