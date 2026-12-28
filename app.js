@@ -526,6 +526,7 @@ function parseHash() {
   const raw = (location.hash || '').replace(/^#\/?/, '');
   const parts = raw.split('/').filter(Boolean);
   if (parts[0] === 'match' && parts[1] && parts[2]) return { name: 'match', md: parts[1], m: parts[2] };
+  if (parts[0] === 'squads') return { name: 'squads', mgr: parts[1] || '' };
   if (['standings', 'record', 'fantasy', 'players', 'settings', 'admin'].indexOf(parts[0]) >= 0) return { name: parts[0] };
   return { name: 'standings' };
 }
@@ -538,7 +539,7 @@ let lastRoute = '';
 function render() {
   hydrate();
   const r = parseHash();
-  const routeKey = r.name + '/' + (r.md || '') + '/' + (r.m || '');
+  const routeKey = r.name + '/' + (r.md || '') + '/' + (r.m || '') + '/' + (r.mgr || '');
   const keepY = routeKey === lastRoute ? window.scrollY : 0;
   lastRoute = routeKey;
 
@@ -549,6 +550,7 @@ function render() {
   else if (r.name === 'match') html = viewMatch(r.md, r.m);
   else if (r.name === 'players') html = viewPlayers();
   else if (r.name === 'admin') html = viewAdmin();
+  else if (r.name === 'squads') html = viewSquadsAdmin(r.mgr);
   else html = viewSettings();
 
   $('#app').innerHTML = html;
@@ -822,8 +824,13 @@ function sessionId() { try { return localStorage.getItem('eltalat.session') || '
 function setSession(id) { try { localStorage.setItem('eltalat.session', id || ''); } catch (e) {} }
 function me() { const id = sessionId(); return id ? (managers().find((m) => m.id === id) || null) : null; }
 
-function squadIds() { const m = me(); return (m && Array.isArray(m.squad)) ? m.squad : []; }
-function setSquad(ids) { const m = me(); if (m) { m.squad = ids; saveManager(m); } }
+function squadIds() {
+  const t = editTarget();
+  if (t) return Array.isArray(t.squad) ? t.squad : [];
+  const m = me();
+  return (m && Array.isArray(m.squad)) ? m.squad : [];
+}
+function setSquad(ids) { const t = editTarget(); if (t) { t.squad = ids; saveManager(t); } }
 function squadCost() {
   return squadIds().reduce((t, id) => { const p = playerById(id); return t + (p ? Number(p.value) || 0 : 0); }, 0);
 }
@@ -834,6 +841,9 @@ function fantasyLocked() {
   const mins = now.getHours() * 60 + now.getMinutes();
   return mins >= 18 * 60 && mins <= 22 * 60 + 1;
 }
+// الأدمن بيعدّل في أي وقت، القفل على اللاعيبة بس
+function editLocked() { return adminUnlocked() && UI.editMgr ? false : fantasyLocked(); }
+
 
 /* ---------- نقط الفانتازي جولة بجولة ---------- */
 
@@ -912,6 +922,15 @@ function fantasyBoardHtml() {
     body + '</div>';
 }
 
+function editTarget() {
+  // الأدمن يقدر يعدّل أي فريق، وصاحب الفريق بيعدّل فريقه بكوده
+  if (adminUnlocked() && UI.editMgr) {
+    const m = managers().find((x) => x.id === UI.editMgr);
+    if (m) return m;
+  }
+  return me();
+}
+
 function viewFantasy() {
   const who = me();
   if (!who) {
@@ -931,25 +950,32 @@ function viewFantasy() {
       '<div class="note" style="padding:0 4px">ترتيب الفانتازي ونقطك بيظهروا بعد ما تعمل فريقك.</div>' +
       '<div class="note" style="padding:0 4px">' + (S.admin && S.admin.unlocked ? 'انت في وضع المدير — الأكواد كلها في لوحة الإدارة.' : '') + '</div>';
   }
+  return squadScreen(who, true, false);
+}
+
+/* شاشة تشكيلة: editable=false يعرض للقراءة بس، adminMode للوحة الإدارة */
+function squadScreen(who, editable, adminMode) {
   const size = Number(S.settings.squadSize) || 7;
   const startersN = Number(S.settings.starters) || 5;
   const budget = Number(S.settings.budget) || 40;
-  const ids = squadIds();
-  const cost = squadCost();
+  const ids = Array.isArray(who.squad) ? who.squad.slice() : [];
+  const cost = ids.reduce((t, id) => { const p = playerById(id); return t + (p ? Number(p.value) || 0 : 0); }, 0);
   const left = budget - cost;
   const full = ids.length >= size;
-  const locked = fantasyLocked();
+  const locked = editable && !adminMode ? fantasyLocked() : false;
   const pct = budget > 0 ? Math.min(100, Math.round((cost / budget) * 100)) : 0;
   const benchN = Math.max(0, size - startersN);
 
   const slotHtml = (p, i, isStarter) => {
     if (!p) return '<div class="slot empty"><span class="slot-n">' + (i + 1) + '</span><span class="slot-name">فاضي</span></div>';
-    const hasSwap = isStarter ? ids.length > startersN : ids.length >= startersN + 1;
     return '<div class="slot"><span class="slot-n">' + (i + 1) + '</span>' +
       '<span class="slot-name">' + esc(p.name) + '</span>' +
       '<span class="slot-meta">' + esc(teamById(p.team).short) + ' · ' + (p.value || 0) + 'M</span>' +
-      '<button class="slot-x alt" data-act="squadMove" data-pid="' + p.id + '"' + (locked ? ' disabled' : '') + ' aria-label="بدّل">' + (isStarter ? '↓' : '↑') + '</button>' +
-      '<button class="slot-x" data-act="squadRemove" data-pid="' + p.id + '"' + (locked ? ' disabled' : '') + ' aria-label="شيل">×</button></div>';
+      (editable
+        ? '<button class="slot-x alt" data-act="squadMove" data-pid="' + p.id + '"' + (locked ? ' disabled' : '') + ' aria-label="بدّل">' + (isStarter ? '↓' : '↑') + '</button>' +
+          '<button class="slot-x" data-act="squadRemove" data-pid="' + p.id + '"' + (locked ? ' disabled' : '') + ' aria-label="شيل">×</button>'
+        : '') +
+      '</div>';
   };
 
   let startersHtml = '';
@@ -957,7 +983,7 @@ function viewFantasy() {
   let benchHtml = '';
   for (let i = 0; i < benchN; i++) benchHtml += slotHtml(ids[startersN + i] ? playerById(ids[startersN + i]) : null, startersN + i, false);
 
-  const teamsHtml = TEAMS.map((t) => {
+  const teamsHtml = editable ? TEAMS.map((t) => {
     const roster = S.players.filter((p) => p.team === t.id);
     const rows = roster.map((p) => {
       const inSquad = ids.indexOf(p.id) >= 0;
@@ -970,9 +996,21 @@ function viewFantasy() {
     }).join('');
     return '<div class="card"><div class="card-h"><span>' + esc(t.name) + '</span>' +
       '<span class="hint">' + roster.reduce((a, p) => a + (Number(p.value) || 0), 0) + ' مليون</span></div>' + rows + '</div>';
-  }).join('');
+  }).join('') : '';
 
-  return '<header class="page-h"><h1>فانتازي التلات</h1><p>' + startersN + ' أساسي و' + benchN + ' احتياطي في حدود ' + budget + ' مليون</p></header>' +
+  const head = adminMode
+    ? '<div class="mhead"><button class="icon-btn" data-act="squadsBack" aria-label="رجوع">→</button>' +
+      '<div style="flex:1"><div class="t">تشكيلة ' + esc(who.name) + '</div><div class="s">' + esc(who.code) + '</div></div></div>'
+    : '<header class="page-h"><h1>فانتازي التلات</h1><p>' + startersN + ' أساسي و' + benchN + ' احتياطي في حدود ' + budget + ' مليون</p></header>';
+
+  const rankRow = (function () {
+    const tbl = fantasyTable();
+    const at = tbl.findIndex((r) => r.m.id === who.id);
+    if (at < 0) return '';
+    return 'المركز <b>' + (at + 1) + '</b> من ' + tbl.length + ' · مجموعك <b>' + tbl[at].total + '</b> نقطة';
+  })();
+
+  return head +
     (locked
       ? '<div class="card"><div class="card-h">التشكيل مقفول</div><div class="note">التشكيل بيتقفل التلات ٦:٠٠ م ويفتح تاني بعد آخر ماتش في الليل.</div></div>'
       : '') +
@@ -980,18 +1018,47 @@ function viewFantasy() {
     '<div class="budget"><span>صرفت</span><b>' + cost + ' من ' + budget + ' مليون</b></div>' +
     '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
     '<div class="note" style="margin-top:8px">فاضل <b>' + left + '</b> مليون · مختار ' + ids.length + ' من ' + size + '</div>' +
-    '<div class="who">بتلعب باسم <b>' + esc(who.name) + '</b> <span class="mono" style="opacity:.8">' + esc(who.code) + '</span> <button class="linkout" data-act="logout">تغيير</button></div>' +
+    (adminMode ? '' : '<div class="who">بتلعب باسم <b>' + esc(who.name) + '</b> <span class="mono" style="opacity:.8">' + esc(who.code) + '</span> <button class="linkout" data-act="logout">تغيير</button></div>') +
+    (rankRow ? '<div class="note" style="margin-top:6px">' + rankRow + '</div>' : '') +
     '<div class="slot-h">الأساسي (' + startersN + ')</div>' +
     '<div class="slots">' + startersHtml + '</div>' +
     (benchN ? '<div class="slot-h">الاحتياطي (' + benchN + ')</div><div class="slots">' + benchHtml + '</div>' : '') +
     '<div class="row2">' +
     '<button class="btn" data-act="squadCopy">انسخ التشكيلة</button>' +
-    '<button class="btn ghost" data-act="squadClear"' + (locked ? ' disabled' : '') + '>امسح التشكيلة</button>' +
+    (editable ? '<button class="btn ghost" data-act="squadClear"' + (locked ? ' disabled' : '') + '>امسح التشكيلة</button>' : '') +
     '</div>' +
     '</div>' +
-    '<div class="note" style="padding:0 4px 10px">التشكيلة بتتحفظ على السيرفر باسمك، فأي فون تفتح منه بكودك هتلاقيها. النقط: هدف ' + S.settings.goal + ' · أسيست ' + S.settings.assist + ' · كلين شيت ' + S.settings.cs + ' · مشاركة ' + S.settings.app + '.</div>' +
-    fantasyBoardHtml() +
+    '<div class="note" style="padding:0 4px 10px">' +
+    (editable
+      ? 'التشكيلة بتتحفظ على السيرفر باسم صاحبها، فتعدّلها من أي فون بكودك. النقط: هدف '
+      : 'التشكيلة معروضة للقراءة بس. النقط: هدف ') +
+    S.settings.goal + ' · أسيست ' + S.settings.assist + ' · كلين شيت ' + S.settings.cs + ' · مشاركة ' + S.settings.app + '.</div>' +
+    (adminMode ? '' : fantasyBoardHtml()) +
     teamsHtml;
+}
+
+/* صفحة تشكيلات الفرق في لوحة الإدارة */
+function viewSquadsAdmin(mgrId) {
+  if (mgrId) {
+    const m = managers().find((x) => x.id === mgrId);
+    if (m) return squadScreen(m, true, true);
+  }
+  const tbl = fantasyTable();
+  const order = {};
+  S.players.forEach((p, i) => { order[p.id] = i; });
+  const rows = tbl.slice().sort((a, b) => {
+    const ai = a.m.playerId && order[a.m.playerId] !== undefined ? order[a.m.playerId] : 900;
+    const bi = b.m.playerId && order[b.m.playerId] !== undefined ? order[b.m.playerId] : 900;
+    return ai - bi;
+  }).map((r) =>
+    '<button class="prow" data-act="editSquad" data-id="' + r.m.id + '" style="width:100%;text-align:right">' +
+    '<div class="pname">' + esc(r.m.name) + '<div class="psub mono">' + esc(r.m.code) + '</div></div>' +
+    '<span class="ppts" style="font-size:11px;color:var(--dim)">' + (r.m.squad || []).length + '/' + (Number(S.settings.squadSize) || 7) + '</span>' +
+    '<span class="ppts">' + r.total + '</span>' +
+    '</button>').join('');
+  return '<div class="mhead"><button class="icon-btn" data-act="back" aria-label="رجوع">→</button>' +
+    '<div style="flex:1"><div class="t">تشكيلات الفرق</div><div class="s">' + managers().length + ' فريق</div></div></div>' +
+    '<div class="card"><div class="note">اضغط على أي اسم تعدّل تشكيلته. وكل واحد كمان بيعدّل فريقه بنفسه بكوده.</div>' + rows + '</div>';
 }
 
 /* ---------- 4. اللاعبين ---------- */
@@ -1096,6 +1163,10 @@ function viewAdmin() {
     '<div class="row2"><button class="btn" data-act="goRecord">النتايج</button>' +
     '<button class="btn" data-act="goPlayers">الأسعار</button></div>' +
     '<div class="note" style="margin-top:8px">سجّل نتيجة كل ماتش من صفحة الدوري، وغيّر أسعار اللاعيبة من صفحة اللاعبين.</div></div>' +
+
+    '<div class="card"><div class="card-h">تشكيلات الفرق</div>' +
+    '<div class="note">تعديل تشكيلة أي حد — اللاعيبة بيشوفوا بس.</div>' +
+    '<button class="btn primary" style="margin-top:10px" data-act="goSquads">تشكيلات الفرق (' + managers().length + ')</button></div>' +
 
     '<div class="card"><div class="card-h">أكواد اللاعبين<span class="hint">' + managers().length + ' كود</span></div>' +
     '<div class="note">كل واحد بيدخل بكوده ويبني تشكيلته. الأكواد بتفضل محفوظة وتقدر تنسخها في أي وقت.</div>' +
@@ -1432,7 +1503,7 @@ function bindClicks() {
 
     /* ---- fantasy ---- */
     if (act === 'squadToggle') {
-      if (fantasyLocked()) { toast('التشكيل مقفول لحد ما الماتشات تخلص'); return; }
+      if (editLocked()) { toast('التشكيل مقفول لحد ما الماتشات تخلص'); return; }
       const pid = btn.dataset.pid;
       const size = Number(S.settings.squadSize) || 7;
       const budget = Number(S.settings.budget) || 40;
@@ -1449,7 +1520,7 @@ function bindClicks() {
       setSquad(ids); render(); return;
     }
     if (act === 'squadMove') {
-      if (fantasyLocked()) { toast('التشكيل مقفول'); return; }
+      if (editLocked()) { toast('التشكيل مقفول'); return; }
       const ids = squadIds().slice();
       const at = ids.indexOf(btn.dataset.pid);
       const startersN = Number(S.settings.starters) || 5;
@@ -1466,7 +1537,7 @@ function bindClicks() {
       setSquad(ids); render(); return;
     }
     if (act === 'squadRemove') {
-      if (fantasyLocked()) { toast('التشكيل مقفول'); return; }
+      if (editLocked()) { toast('التشكيل مقفول'); return; }
       setSquad(squadIds().filter((id) => id !== btn.dataset.pid)); render(); return;
     }
     if (act === 'squadClear') {
@@ -1499,7 +1570,7 @@ function bindClicks() {
       if (!ids.length) { toast('مفيش لاعبين مختارين'); return; }
       const lines = ids.map((id) => playerById(id)).filter(Boolean)
         .map((p) => p.name + ' (' + (p.value || 0) + 'M)');
-      const text = 'تشكيلة ' + ((me() && me().name) || '') + '\n' + lines.join('\n') + '\nالإجمالي: ' + squadCost() + ' مليون';
+      const text = 'تشكيلة ' + ((editTarget() || me() || {}).name || '') + '\n' + lines.join('\n') + '\nالإجمالي: ' + squadCost() + ' مليون';
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -1521,6 +1592,8 @@ function bindClicks() {
       return;
     }
     if (act === 'openAdmin') { go('admin'); return; }
+    if (act === 'editSquad') { UI.editMgr = btn.dataset.id; go('squads/' + btn.dataset.id); return; }
+    if (act === 'squadsBack') { UI.editMgr = ''; go('squads'); return; }
     if (act === 'setPin') {
       const v = ($('#pin').value || '').trim();
       if (!/^[0-9]{4}$/.test(v)) { toast('لازم ٤ أرقام'); return; }
@@ -1574,6 +1647,7 @@ function bindClicks() {
       toast(copyText(txt) ? 'كل الأكواد اتنسخت' : 'مش قادر أنسخ');
       return;
     }
+    if (act === 'goSquads') { UI.editMgr = ''; go('squads'); return; }
     if (act === 'goRecord') { go('record'); return; }
     if (act === 'goPlayers') { go('players'); return; }
     if (act === 'goSettings') { go('settings'); return; }
