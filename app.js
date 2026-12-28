@@ -876,10 +876,23 @@ function managerNightPoints(m, md) {
   }, 0);
 }
 
-// بيحفظ تشكيلة كل مدير في الليلة اللي نتيجتها بتتسجل، عشان النقط القديمة
-// متتغيرش لو غيّر تشكيلته بعد كده.
+// الليلة بتتقفل التلات ٦:٠٠ م، وبعد كده التشكيلة اللي عليها هي اللي بتحسب
+function nightLocked(md) {
+  const d = String(md.date || '');
+  const today = isoToday();
+  if (!d) return false;
+  if (d < today) return true;
+  if (d > today) return false;
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes() >= 18 * 60;
+}
+
+function nightSettled(md) { return nightHasResults(md) || nightLocked(md); }
+
+// بيحفظ تشكيلة كل مدير في الليلة اللي قفلت أو نتيجتها بتتسجل، عشان النقط
+// القديمة متتغيرش لو غيّر تشكيلته بعد كده.
 function snapshotSquads() {
-  const played = (S.matchdays || []).filter(nightHasResults);
+  const played = (S.matchdays || []).filter(nightSettled);
   if (!played.length) return;
   managers().forEach((m) => {
     if (!Array.isArray(m.squad) || !m.squad.length) return;
@@ -1033,11 +1046,36 @@ function squadScreen(who, editable, adminMode) {
       ? 'التشكيلة بتتحفظ على السيرفر باسم صاحبها، فتعدّلها من أي فون بكودك. النقط: هدف '
       : 'التشكيلة معروضة للقراءة بس. النقط: هدف ') +
     S.settings.goal + ' · أسيست ' + S.settings.assist + ' · كلين شيت ' + S.settings.cs + ' · مشاركة ' + S.settings.app + '.</div>' +
+    squadHistoryHtml(who) +
     (adminMode ? '' : fantasyBoardHtml()) +
     teamsHtml;
 }
 
 /* صفحة تشكيلات الفرق في لوحة الإدارة */
+
+/* تشكيلة كل جولة: المقفولة بتعرض اللي كانت عليه، والجاية بتعرض اللي دلوقتي */
+function squadHistoryHtml(m) {
+  const nights = (S.matchdays || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  if (!nights.length) return '';
+  const cur = Array.isArray(m.squad) ? m.squad : [];
+  const rows = nights.map((md) => {
+    const snap = m.snap && Array.isArray(m.snap[md.id]) ? m.snap[md.id] : null;
+    const settled = nightSettled(md);
+    const ids = snap || (settled ? [] : cur);
+    const pts = managerNightPoints(m, md);
+    const names = ids.map((id) => { const p = playerById(id); return p ? p.name : ''; }).filter(Boolean);
+    const state = snap ? 'مقفولة' : (settled ? 'مفيش تشكيلة' : 'بتعدّل دلوقتي');
+    return '<div class="fxhist"><div class="fxh-top"><span class="fxh-n">' + esc(md.label) + '</span>' +
+      '<span class="fxh-s">' + state + '</span>' +
+      '<span class="fxh-p mono">' + (pts || 0) + ' نقطة</span></div>' +
+      (names.length ? '<div class="fxh-names">' + names.map(esc).join(' · ') + '</div>' : '') +
+      '</div>';
+  }).join('');
+  return '<div class="card"><div class="card-h"><span>تشكيلتك جولة بجولة</span><span class="hint">' + nights.length + ' جولة</span></div>' +
+    '<div class="note" style="margin-bottom:8px">قبل كل جولة تقدر تبيع وتشتري وتغيّر لاعيبتك في حدود الميزانية. التشكيلة بتتقفل التلات ٦:٠٠ م، واللي كان عليها في الجولة بيفضل محفوظ.</div>' +
+    rows + '</div>';
+}
+
 function viewSquadsAdmin(mgrId) {
   if (mgrId) {
     const m = managers().find((x) => x.id === mgrId);

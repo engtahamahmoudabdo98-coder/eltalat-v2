@@ -1,6 +1,6 @@
-const CACHE = 'eltalatv2-20261228-18';
+const CACHE = 'eltalatv2-20261228-19';
 const ASSETS = [
-  './', './index.html', './styles.css?v=20261228-18', './app.js?v=20261228-18', './manifest.webmanifest',
+  './', './index.html', './styles.css?v=20261228-19', './app.js?v=20261228-19', './manifest.webmanifest',
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',
   './assets/icon-192.png', './assets/icon-512.png'
 ];
