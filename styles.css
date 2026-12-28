@@ -597,3 +597,5 @@ a { color: inherit; text-decoration: none; }
   white-space: pre; direction: rtl;
 }
 .codes-box:focus { outline: none; border-color: rgba(55,224,139,.55); }
+.trow.mine { background: rgba(55,224,139,.10); border-radius: 10px; }
+.trow.mine .tname { color: var(--accent); font-weight: 700; }

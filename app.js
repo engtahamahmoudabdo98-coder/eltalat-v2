@@ -315,30 +315,50 @@ function sbHeaders() {
   return { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' };
 }
 
-async function sbPull() {
+async function sbGetRows() {
   try {
-    const r = await fetch(SB_URL + '/rest/v1/eltalat_state?id=eq.main&select=data', { headers: sbHeaders(), cache: 'no-store' });
+    const r = await fetch(SB_URL + '/rest/v1/eltalat_state?select=id,data', { headers: sbHeaders(), cache: 'no-store' });
     if (!r.ok) return null;
-    const rows = await r.json();
-    return rows && rows[0] ? rows[0].data : null;
+    return await r.json();
   } catch (e) { return null; }
 }
 
+async function sbPutRow(id, data) {
+  try {
+    const r = await fetch(SB_URL + '/rest/v1/eltalat_state', {
+      method: 'POST',
+      headers: Object.assign(sbHeaders(), { Prefer: 'resolution=merge-duplicates' }),
+      body: JSON.stringify({ id: id, data: data, updated_at: new Date().toISOString() })
+    });
+    return r.ok;
+  } catch (e) { return false; }
+}
+
+async function sbDelRow(id) {
+  try {
+    await fetch(SB_URL + '/rest/v1/eltalat_state?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: sbHeaders() });
+  } catch (e) {}
+}
+
+// الصف main فيه إعدادات الدوري والنتايج واللاعبين — من غيره managers.
+// كل مدير (لاعب أو حد من برّه) ليه صف لوحده mgr:<id>، فحفظ تشكيلة حد
+// مش بيمسح تشكيلة حد تاني.
 async function sbPush() {
   if (!SYNC.on || DEMO) return;
   SYNC.busy = true;
-  try {
-    await fetch(SB_URL + '/rest/v1/eltalat_state', {
-      method: 'POST',
-      headers: Object.assign(sbHeaders(), { Prefer: 'resolution=merge-duplicates' }),
-      body: JSON.stringify({ id: 'main', data: S, updated_at: new Date().toISOString() })
-    });
-    SYNC.ok = true;
-  } catch (e) {
-    SYNC.ok = false;
-  }
+  const g = Object.assign({}, S);
+  delete g.managers;
+  const ok = await sbPutRow('main', g);
+  SYNC.ok = ok;
   SYNC.busy = false;
   paintSync();
+}
+
+function saveManager(m) {
+  if (!m || DEMO) return;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  if (!SYNC.on) return;
+  sbPutRow('mgr:' + m.id, m).then((ok) => { SYNC.ok = ok; paintSync(); });
 }
 
 function paintSync() {
@@ -359,22 +379,46 @@ function save() {
 }
 
 async function bootSync() {
-  const remote = await sbPull();
-  if (remote && remote.players && remote.players.length) {
-    S = remote;
+  const rows = await sbGetRows();
+  if (rows === null) { SYNC.on = false; render(); paintSync(); return; }
+
+  let main = null;
+  const mgrs = [];
+  rows.forEach((r) => {
+    if (r.id === 'main') main = r.data;
+    else if (String(r.id).indexOf('mgr:') === 0 && r.data && r.data.id) mgrs.push(r.data);
+  });
+
+  if (main && main.players && main.players.length) {
+    S = main;
     S.settings = Object.assign({}, DEFAULT_SETTINGS, S.settings || {});
     S.league = Object.assign({}, DEFAULT_LEAGUE, S.league || {});
     if (!S.fantasy || !Array.isArray(S.fantasy.squad)) S.fantasy = { owner: '', squad: [] };
     if (!S.admin) S.admin = { pin: '' };
     if (!S.matchdays || !S.matchdays.length) S.matchdays = buildSeasonNights(S.league);
+
+    const legacy = Array.isArray(S.managers) ? S.managers : [];
+    S.managers = mgrs.length ? mgrs : legacy;
+
+    // ترحيل مرة واحدة: الأكواد القديمة كانت جوه الصف main
+    if (legacy.length) {
+      const known = {};
+      mgrs.forEach((m) => { known[m.id] = 1; });
+      legacy.forEach((m) => { if (m && m.id && !known[m.id]) sbPutRow('mgr:' + m.id, m); });
+      const g = Object.assign({}, S);
+      delete g.managers;
+      sbPutRow('main', g);
+    }
+
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
     SYNC.on = true; SYNC.ok = true;
-  } else if (remote === null) {
-    SYNC.on = false;
   } else {
     SYNC.on = true; SYNC.ok = false;
+    const keep = Array.isArray(S.managers) ? S.managers : [];
     sbPush();
+    keep.forEach((m) => { if (m && m.id) sbPutRow('mgr:' + m.id, m); });
   }
+  snapshotSquads();
   render();
   paintSync();
 }
@@ -734,7 +778,7 @@ function setSession(id) { try { localStorage.setItem('eltalat.session', id || ''
 function me() { const id = sessionId(); return id ? (managers().find((m) => m.id === id) || null) : null; }
 
 function squadIds() { const m = me(); return (m && Array.isArray(m.squad)) ? m.squad : []; }
-function setSquad(ids) { const m = me(); if (m) { m.squad = ids; save(); } }
+function setSquad(ids) { const m = me(); if (m) { m.squad = ids; saveManager(m); } }
 function squadCost() {
   return squadIds().reduce((t, id) => { const p = playerById(id); return t + (p ? Number(p.value) || 0 : 0); }, 0);
 }
@@ -746,16 +790,100 @@ function fantasyLocked() {
   return mins >= 18 * 60 && mins <= 22 * 60 + 1;
 }
 
+/* ---------- نقط الفانتازي جولة بجولة ---------- */
+
+function nightHasResults(md) { return (md.matches || []).some((m) => m.done && m.home && m.away); }
+
+function playerNightPoints(p, md) {
+  let t = 0;
+  for (const m of md.matches || []) {
+    if (!m.done || !m.home || !m.away) continue;
+    if (!(m.p && m.p[p.id])) continue;
+    t += matchPoints(m, p);
+  }
+  return t;
+}
+
+function starterIdsOf(m) {
+  const n = Number(S.settings.starters) || 5;
+  return (m && Array.isArray(m.squad) ? m.squad : []).slice(0, n);
+}
+
+function squadForNight(m, md) {
+  if (m && m.snap && Array.isArray(m.snap[md.id])) return m.snap[md.id];
+  return starterIdsOf(m);
+}
+
+function managerNightPoints(m, md) {
+  return squadForNight(m, md).reduce((t, id) => {
+    const p = playerById(id);
+    return t + (p ? playerNightPoints(p, md) : 0);
+  }, 0);
+}
+
+// بيحفظ تشكيلة كل مدير في الليلة اللي نتيجتها بتتسجل، عشان النقط القديمة
+// متتغيرش لو غيّر تشكيلته بعد كده.
+function snapshotSquads() {
+  const played = (S.matchdays || []).filter(nightHasResults);
+  if (!played.length) return;
+  managers().forEach((m) => {
+    if (!Array.isArray(m.squad) || !m.squad.length) return;
+    if (!m.snap) m.snap = {};
+    let changed = false;
+    played.forEach((md) => {
+      if (!Array.isArray(m.snap[md.id])) { m.snap[md.id] = starterIdsOf(m); changed = true; }
+    });
+    if (changed) saveManager(m);
+  });
+}
+
+function fantasyTable() {
+  const nights = (S.matchdays || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  return managers().map((m) => {
+    const per = {};
+    let total = 0;
+    nights.forEach((md) => { const v = managerNightPoints(m, md); per[md.id] = v; total += v; });
+    return { m: m, per: per, total: total };
+  }).sort((a, b) => b.total - a.total || String(a.m.name).localeCompare(String(b.m.name)));
+}
+
+function fantasyBoardHtml() {
+  const nights = (S.matchdays || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const rows = fantasyTable();
+  const playedN = nights.filter(nightHasResults).length;
+  const head = '<div class="card-h"><span>ترتيب الفانتازي</span><span class="hint">' +
+    (playedN ? playedN + ' جولة اتلعبت' : 'بيبدأ مع أول جولة') + '</span></div>';
+  if (!rows.length) return '<div class="card">' + head + '<div class="note">لسه محدش عمل فريق. ابدأ انت.</div></div>';
+  const myId = (me() || {}).id;
+  const body = rows.map((r, i) =>
+    '<div class="trow' + (r.m.id === myId ? ' mine' : '') + '">' +
+    '<span class="rank' + (i === 0 ? ' top' : '') + '">' + (i + 1) + '</span>' +
+    '<div class="tmain"><div class="tname">' + esc(r.m.name) + (r.m.id === myId ? ' — انت' : '') + '</div>' +
+    '<div class="tmeta">' + nights.map((md) => esc(md.label) + ' <span class="mono">' + r.per[md.id] + '</span>').join(' · ') + '</div></div>' +
+    '<div class="tpts"><b>' + r.total + '</b><span>نقطة</span></div>' +
+    '</div>').join('');
+  return '<div class="card">' + head +
+    '<div class="note" style="margin-bottom:8px">النقط بتتجمع جولة ورا جولة من الأساسي بتاع كل فريق، والاحتياطي مش بيحسب لحد ما يبقى أساسي.</div>' +
+    body + '</div>';
+}
+
 function viewFantasy() {
   const who = me();
   if (!who) {
-    return '<header class="page-h"><h1>فانتازي التلات</h1><p>ادخل بكودك عشان تبني تشكيلتك</p></header>' +
+    return '<header class="page-h"><h1>فانتازي التلات</h1><p>اعمل فريقك وشارك — أي حد ينفع يلعب</p></header>' +
       '<div class="card">' +
-      '<div class="card-h">كود اللاعب</div>' +
-      '<div class="note">الكود بيجيب من طه. لو مش معاك، كلّمه في الجروب.</div>' +
-      '<input class="owner mono" id="code" type="text" placeholder="XXX-XXX" autocapitalize="characters">' +
-      '<button class="btn primary" style="margin-top:10px" data-act="enterCode">ادخل</button>' +
+      '<div class="card-h">مش معاك كود؟ اعمل فريقك</div>' +
+      '<div class="note">اكتب اسمك، وهيتعملك كود خاص بيك. احتفظ بيه — بترجع بيه من أي فون وتلاقي فريقك زي ما هو.</div>' +
+      '<input class="owner" id="newname" type="text" placeholder="اسمك (اللي هيظهر في الترتيب)" autocomplete="name">' +
+      '<button class="btn primary big" style="margin-top:10px" data-act="selfJoin">ابدأ فريقك</button>' +
       '</div>' +
+      '<div class="card">' +
+      '<div class="card-h">معاك كود؟</div>' +
+      '<div class="note">اكتب كودك اللي أخدته قبل كده وادخل على فريقك.</div>' +
+      '<input class="owner mono" id="code" type="text" placeholder="XXX-XXX" autocapitalize="characters">' +
+      '<button class="btn" style="margin-top:10px" data-act="enterCode">ادخل بالكود</button>' +
+      '</div>' +
+      fantasyBoardHtml() +
       '<div class="note" style="padding:0 4px">' + (S.admin && S.admin.unlocked ? 'انت في وضع المدير — الأكواد كلها في لوحة الإدارة.' : '') + '</div>';
   }
   const size = Number(S.settings.squadSize) || 7;
@@ -807,7 +935,7 @@ function viewFantasy() {
     '<div class="budget"><span>صرفت</span><b>' + cost + ' من ' + budget + ' مليون</b></div>' +
     '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
     '<div class="note" style="margin-top:8px">فاضل <b>' + left + '</b> مليون · مختار ' + ids.length + ' من ' + size + '</div>' +
-    '<div class="who">بتلعب باسم <b>' + esc(who.name) + '</b> <button class="linkout" data-act="logout">تغيير</button></div>' +
+    '<div class="who">بتلعب باسم <b>' + esc(who.name) + '</b> <span class="mono" style="opacity:.8">' + esc(who.code) + '</span> <button class="linkout" data-act="logout">تغيير</button></div>' +
     '<div class="slot-h">الأساسي (' + startersN + ')</div>' +
     '<div class="slots">' + startersHtml + '</div>' +
     (benchN ? '<div class="slot-h">الاحتياطي (' + benchN + ')</div><div class="slots">' + benchHtml + '</div>' : '') +
@@ -816,7 +944,8 @@ function viewFantasy() {
     '<button class="btn ghost" data-act="squadClear"' + (locked ? ' disabled' : '') + '>امسح التشكيلة</button>' +
     '</div>' +
     '</div>' +
-    '<div class="note" style="padding:0 4px 10px">التشكيلة بتتحفظ على فونك. عشان طه يشوفها، اضغط «انسخ التشكيلة» وابعتها في الجروب. النقط: هدف ' + S.settings.goal + ' · أسيست ' + S.settings.assist + ' · كلين شيت ' + S.settings.cs + ' · مشاركة ' + S.settings.app + '.</div>' +
+    '<div class="note" style="padding:0 4px 10px">التشكيلة بتتحفظ على السيرفر باسمك، فأي فون تفتح منه بكودك هتلاقيها. النقط: هدف ' + S.settings.goal + ' · أسيست ' + S.settings.assist + ' · كلين شيت ' + S.settings.cs + ' · مشاركة ' + S.settings.app + '.</div>' +
+    fantasyBoardHtml() +
     teamsHtml;
 }
 
@@ -872,11 +1001,12 @@ function copyText(text) {
 function genCodesForRoster(force) {
   const have = {};
   managers().forEach((m) => { if (m.playerId) have[m.playerId] = 1; });
-  let added = 0;
+  const added = [];
   S.players.forEach((p) => {
     if (have[p.id]) return;
-    managers().push({ id: uid('mgr'), playerId: p.id, name: p.name, code: makeCode(), squad: [], created: isoToday() });
-    added++;
+    const m = { id: uid('mgr'), playerId: p.id, name: p.name, code: makeCode(), squad: [], created: isoToday() };
+    managers().push(m);
+    added.push(m);
   });
   return added;
 }
@@ -1210,7 +1340,7 @@ function bindClicks() {
 
       if (act === 'setWinner') { m.winner = m.winner === btn.dataset.side ? '' : btn.dataset.side; save(); render(); return; }
 
-      if (act === 'finish') { m.done = true; save(); go('record'); toast('النتيجة اتسجلت'); return; }
+      if (act === 'finish') { m.done = true; save(); snapshotSquads(); go('record'); toast('النتيجة اتسجلت'); return; }
       if (act === 'unfinish') { m.done = false; save(); render(); toast('الماتش بقى مسودة'); return; }
 
       if (act === 'delMatch') {
@@ -1297,6 +1427,20 @@ function bindClicks() {
     if (act === 'squadClear') {
       setSquad([]); render(); toast('التشكيلة اتمسحت'); return;
     }
+    if (act === 'selfJoin') {
+      const raw = ($('#newname').value || '').trim().replace(/\s+/g, ' ');
+      if (raw.length < 3) { toast('اكتب اسمك — ٣ حروف على الأقل'); return; }
+      const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const taken = managers().find((m) => norm(m.name) === norm(raw));
+      if (taken) { toast('الاسم ده موجود — لو هو انت، اكتب كودك تحت'); return; }
+      const m = { id: uid('mgr'), name: raw, code: makeCode(), squad: [], created: isoToday(), self: true };
+      managers().push(m);
+      saveManager(m);
+      setSession(m.id);
+      render();
+      toast('أهلاً ' + raw + ' — كودك ' + m.code + ' (احتفظ بيه)');
+      return;
+    }
     if (act === 'enterCode') {
       const v = ($('#code').value || '').trim().toUpperCase();
       const m = managers().find((x) => String(x.code).toUpperCase() === v);
@@ -1348,31 +1492,35 @@ function bindClicks() {
     if (act === 'addManager') {
       const n = ($('#mname').value || '').trim();
       if (!n) { toast('اكتب اسم اللاعب'); return; }
-      managers().push({ id: uid('mgr'), name: n, code: makeCode(), squad: [], created: isoToday() });
-      save(); render(); toast('الكود اتولد');
+      const m = { id: uid('mgr'), name: n, code: makeCode(), squad: [], created: isoToday() };
+      managers().push(m);
+      saveManager(m); render(); toast('الكود اتولد');
       return;
     }
     if (act === 'delManager') {
       if (!confirm('تمسح الكود ده؟')) return;
       S.managers = managers().filter((m) => m.id !== btn.dataset.id);
+      sbDelRow('mgr:' + btn.dataset.id);
       save(); render(); return;
     }
     if (act === 'copyCode') { toast(copyText(btn.dataset.code) ? 'الكود اتنسخ' : 'مش قادر أنسخ'); return; }
     if (act === 'genAllCodes') {
       const added = genCodesForRoster(true);
-      save(); render(); toast(added ? 'اتولّد ' + added + ' كود' : 'كل اللاعبين عندهم أكواد');
+      added.forEach(saveManager); save(); render();
+      toast(added.length ? 'اتولّد ' + added.length + ' كود' : 'كل اللاعبين عندهم أكواد');
       return;
     }
     if (act === 'genMissing') {
       const added = genCodesForRoster(false);
-      save(); render(); toast(added ? 'اتولّد ' + added + ' كود' : 'مفيش ناقص');
+      added.forEach(saveManager); save(); render();
+      toast(added.length ? 'اتولّد ' + added.length + ' كود' : 'مفيش ناقص');
       return;
     }
     if (act === 'regenCode') {
       const m = managers().find((x) => x.id === btn.dataset.id);
       if (!m) return;
       m.code = makeCode();
-      save(); render(); toast('كود جديد لـ' + m.name);
+      saveManager(m); render(); toast('كود جديد لـ' + m.name);
       return;
     }
     if (act === 'copyAllCodes') {
@@ -1406,7 +1554,7 @@ function bindClicks() {
 
   document.addEventListener('click', (e) => {
     const box = e.target.closest('#codesbox');
-    if (box) { box.focus(); box.select(); }
+    if (box && box.select) { if (box.focus) box.focus(); box.select(); }
   });
 
   document.addEventListener('input', (e) => {
