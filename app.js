@@ -905,9 +905,14 @@ function snapshotSquads() {
   });
 }
 
-function fantasyTable() {
+// الفريق بيتحسب «دخل» لما صاحبه يدخل بكوده أو يبني تشكيلة
+function hasJoined(m) {
+  return !!(m && (m.joined || m.self || (Array.isArray(m.squad) && m.squad.length)));
+}
+
+function fantasyTable(includeAll) {
   const nights = (S.matchdays || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  return managers().map((m) => {
+  return managers().filter((m) => includeAll || hasJoined(m)).map((m) => {
     const per = {};
     let total = 0;
     nights.forEach((md) => { const v = managerNightPoints(m, md); per[md.id] = v; total += v; });
@@ -921,7 +926,7 @@ function fantasyBoardHtml() {
   const playedN = nights.filter(nightHasResults).length;
   const head = '<div class="card-h"><span>ترتيب الفانتازي</span><span class="hint">' +
     (playedN ? playedN + ' جولة اتلعبت' : 'بيبدأ مع أول جولة') + '</span></div>';
-  if (!rows.length) return '<div class="card">' + head + '<div class="note">لسه محدش عمل فريق. ابدأ انت.</div></div>';
+  if (!rows.length) return '<div class="card">' + head + '<div class="note">لسه محدش دخل بفريقه. اعمل فريقك وابقى أول واحد في الترتيب.</div></div>';
   const myId = (me() || {}).id;
   const body = rows.map((r, i) =>
     '<div class="trow' + (r.m.id === myId ? ' mine' : '') + '">' +
@@ -1019,7 +1024,7 @@ function squadScreen(who, editable, adminMode) {
     : '<header class="page-h"><h1>فانتازي التلات</h1><p>' + startersN + ' أساسي و' + benchN + ' احتياطي في حدود ' + budget + ' مليون</p></header>';
 
   const rankRow = (function () {
-    const tbl = fantasyTable();
+    const tbl = fantasyTable(true);
     const at = tbl.findIndex((r) => r.m.id === who.id);
     if (at < 0) return '';
     return 'المركز <b>' + (at + 1) + '</b> من ' + tbl.length + ' · مجموعك <b>' + tbl[at].total + '</b> نقطة';
@@ -1092,13 +1097,14 @@ function viewSquadsAdmin(mgrId) {
     return ai - bi;
   }).map((r) =>
     '<button class="prow" data-act="editSquad" data-id="' + r.m.id + '" style="width:100%;text-align:right">' +
-    '<div class="pname">' + esc(r.m.name) + '<div class="psub mono">' + esc(r.m.code) + '</div></div>' +
+    '<div class="pname">' + esc(r.m.name) + '<div class="psub mono">' + esc(r.m.code) + ' · ' +
+      (hasJoined(r.m) ? '<span style="color:var(--accent)">دخل</span>' : 'لسه مجاش') + '</div></div>' +
     '<span class="ppts" style="font-size:11px;color:var(--dim)">' + (r.m.squad || []).length + '/' + (Number(S.settings.squadSize) || 7) + '</span>' +
     '<span class="ppts">' + r.total + '</span>' +
     '</button>').join('');
   return '<div class="mhead"><button class="icon-btn" data-act="back" aria-label="رجوع">→</button>' +
     '<div style="flex:1"><div class="t">تشكيلات الفرق</div><div class="s">' + managers().length + ' فريق</div></div></div>' +
-    '<div class="card"><div class="note">اضغط على أي اسم تعدّل تشكيلته. وكل واحد كمان بيعدّل فريقه بنفسه بكوده.</div>' + rows + '</div>';
+    '<div class="card"><div class="note">اضغط على أي اسم تعدّل تشكيلته. «دخل» يعني صاحب الفريق فتح التطبيق بكوده، و«لسه مجاش» يعني الكود متاح ولسه محدش استخدمه.</div>' + rows + '</div>';
 }
 
 /* ---------- 4. اللاعبين ---------- */
@@ -1188,7 +1194,8 @@ function viewAdmin() {
   });
   const mgrs = list.map((m) =>
     '<div class="prow code-row">' +
-    '<div class="pname">' + esc(m.name) + '<div class="psub mono code">' + esc(m.code) + '</div></div>' +
+    '<div class="pname">' + esc(m.name) + '<div class="psub mono code">' + esc(m.code) +
+      (hasJoined(m) ? ' · دخل' : ' · لسه مجاش') + '</div></div>' +
     '<span class="ppts" style="font-size:11px;color:var(--dim)">' + (m.squad || []).length + '/' + (Number(S.settings.squadSize) || 7) + '</span>' +
     '<button class="icon-btn" style="width:32px;height:32px" data-act="copyCode" data-code="' + esc(m.code) + '" aria-label="انسخ">⧉</button>' +
     '<button class="icon-btn" style="width:32px;height:32px" data-act="regenCode" data-id="' + m.id + '" aria-label="كود جديد">↻</button>' +
@@ -1607,6 +1614,7 @@ function bindClicks() {
       const v = ($('#code').value || '').trim().toUpperCase();
       const m = managers().find((x) => String(x.code).toUpperCase() === v);
       if (!m) { toast('الكود غلط'); return; }
+      if (!m.joined) { m.joined = true; saveManager(m); }
       setSession(m.id); render(); toast('أهلاً ' + m.name);
       return;
     }
