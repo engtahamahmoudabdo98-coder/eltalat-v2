@@ -659,6 +659,7 @@ function viewStandings() {
     '</header>' +
     onb +
     todayCard() +
+    roundCountHtml() +
     '<div class="seg">' +
     '<button data-act="tab" data-tab="teams" class="' + (UI.tab === 'teams' ? 'on' : '') + '">ترتيب الفرق</button>' +
     '<button data-act="tab" data-tab="players" class="' + (UI.tab === 'players' ? 'on' : '') + '">اللاعبين</button>' +
@@ -1056,6 +1057,7 @@ function squadScreen(who, editable, adminMode) {
       : 'التشكيلة معروضة للقراءة بس. النقط: هدف ') +
     S.settings.goal + ' · أسيست ' + S.settings.assist + ' · كلين شيت ' + S.settings.cs + ' · مشاركة ' + S.settings.app + '.</div>' +
     squadHistoryHtml(who) +
+    (adminMode ? '' : roundCountHtml()) +
     (adminMode ? '' : fantasyBoardHtml()) +
     teamsHtml;
 }
@@ -1110,6 +1112,22 @@ function roundSubsHtml() {
     (partial.length ? '<div class="sub-list"><b>ناقص (' + partial.length + '):</b> ' + names(partial) + '</div>' : '') +
     (none.length ? '<div class="sub-list"><b>لسه (' + none.length + '):</b> ' + names(none) + '</div>' : '') +
     '</div>';
+}
+
+
+function roundCountHtml() {
+  const md = currentRoundMd();
+  if (!md) return '';
+  const size = Number(S.settings.squadSize) || 7;
+  const teams = managers().filter(hasJoined);
+  const ready = teams.filter((m) => (m.squad || []).length >= size).length;
+  const none = teams.filter((m) => !(m.squad || []).length).length;
+  const partial = teams.length - ready - none;
+  return '<div class="card"><div class="card-h"><span>تشكيلات ' + esc(md.label) + '</span>' +
+    '<span class="hint">' + esc(fmtDate(md.date)) + '</span></div>' +
+    '<div class="note"><b>' + ready + '</b> فريق سلّم تشكيلته من <b>' + teams.length + '</b>' +
+    (partial ? ' · <b>' + partial + '</b> ناقصين' : '') +
+    (none ? ' · <b>' + none + '</b> لسه معملوش' : '') + '</div></div>';
 }
 
 function viewSquadsAdmin(mgrId) {
