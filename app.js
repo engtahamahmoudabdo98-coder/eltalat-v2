@@ -928,7 +928,7 @@ function viewFantasy() {
       '<input class="owner mono" id="code" type="text" placeholder="XXX-XXX" autocapitalize="characters">' +
       '<button class="btn" style="margin-top:10px" data-act="enterCode">ادخل بالكود</button>' +
       '</div>' +
-      fantasyBoardHtml() +
+      '<div class="note" style="padding:0 4px">ترتيب الفانتازي ونقطك بيظهروا بعد ما تعمل فريقك.</div>' +
       '<div class="note" style="padding:0 4px">' + (S.admin && S.admin.unlocked ? 'انت في وضع المدير — الأكواد كلها في لوحة الإدارة.' : '') + '</div>';
   }
   const size = Number(S.settings.squadSize) || 7;
