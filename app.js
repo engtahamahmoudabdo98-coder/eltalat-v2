@@ -925,8 +925,12 @@ function viewAdmin() {
     '<div class="card"><div class="card-h">أكواد اللاعبين<span class="hint">' + managers().length + ' كود</span></div>' +
     '<div class="note">كل واحد بيدخل بكوده ويبني تشكيلته. الأكواد بتفضل محفوظة وتقدر تنسخها في أي وقت.</div>' +
     '<button class="btn primary" style="margin-top:10px" data-act="genAllCodes">ولّد كود لكل اللاعبين (' + S.players.length + ')</button>' +
-    (managers().length ? '<div class="row2"><button class="btn" data-act="copyAllCodes">انسخ الكل</button>' +
-      '<button class="btn ghost" data-act="genMissing">زوّد الناقص بس</button></div>' : '') +
+    (managers().length
+      ? '<button class="btn primary big" style="margin-top:8px" data-act="copyAllCodes">انسخ كل الأكواد (' + managers().length + ')</button>' +
+        '<textarea class="codes-box" id="codesbox" readonly rows="8">' + esc(list.map((m) => m.name + ' — ' + m.code).join('\n')) + '</textarea>' +
+        '<div class="note" style="margin-top:6px">اضغط على المربع عشان يتحدد كله، وبعدين «انسخ» من الفون.</div>' +
+        '<button class="btn ghost sm" style="margin-top:8px" data-act="genMissing">زوّد الناقص بس</button>'
+      : '') +
     '<div class="addrow"><input class="owner" id="mname" type="text" placeholder="اسم واحد من برّه الجروب">' +
     '<button class="btn" data-act="addManager">+</button></div>' +
     (mgrs ? '<div style="margin-top:12px">' + mgrs + '</div>' : '') +
@@ -1398,6 +1402,11 @@ function bindClicks() {
       save(); go('standings'); render(); toast('اتمسح كله');
       return;
     }
+  });
+
+  document.addEventListener('click', (e) => {
+    const box = e.target.closest('#codesbox');
+    if (box) { box.focus(); box.select(); }
   });
 
   document.addEventListener('input', (e) => {

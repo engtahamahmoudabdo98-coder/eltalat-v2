@@ -590,3 +590,10 @@ a { color: inherit; text-decoration: none; }
 .addrow { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
 .addrow .owner { margin-top: 0; flex: 1 1 auto; }
 .addrow .btn { width: auto; padding: 11px 16px; }
+.codes-box {
+  width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 12px;
+  background: #0A1220; border: 1px solid var(--line); color: var(--text);
+  font-family: inherit; font-size: 13px; line-height: 1.9; resize: vertical;
+  white-space: pre; direction: rtl;
+}
+.codes-box:focus { outline: none; border-color: rgba(55,224,139,.55); }
